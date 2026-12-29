@@ -4,8 +4,8 @@ import { Link } from "react-router-dom";
 import { useQuery } from "../db";
 import { css, fmt, LEAGUES } from "../lib/format";
 import { Figure } from "../ui/Figure";
-import { Card, ClubLink, DataTable, PageHead, Tile } from "../ui/kit";
-import { rps as rpsOf } from "./accuracyLedger";
+import { Card, DataTable, PageHead, Tile } from "../ui/kit";
+import { LiveRecord } from "./accuracy/LiveRecord";
 
 const MODELS = ["closing line", "elo", "dixon-coles blend", "base rates"];
 
@@ -151,7 +151,7 @@ export default function Accuracy() {
 
       <section className="section">
         <h2>Live track record</h2>
-        <LedgerSection rows={led.rows} />
+        <LiveRecord rows={led.rows} />
       </section>
     </>
   );
@@ -213,34 +213,3 @@ function UpgradeSection({ rows }: { rows: any[] }) {
   );
 }
 
-function LedgerSection({ rows }: { rows: any[] }) {
-  const graded = rows.filter((r) => r.finished && r.outcome != null && r.home_goals != null);
-  const avg = graded.length ? graded.reduce((a, r) => a + rpsOf([Number(r.p_home), Number(r.p_draw), Number(r.p_away)], Number(r.outcome)), 0) / graded.length : null;
-  const first = rows.length ? rows.map((r) => String(r.logged_at)).sort()[0] : null;
-  const recent = [...graded].sort((a, b) => String(b.kickoff_utc).localeCompare(String(a.kickoff_utc))).slice(0, 30);
-  return (
-    <div className="grid">
-      <div className="c12">
-        <div className="tiles">
-          <Tile label="Forecasts logged before kickoff" value={fmt.n(rows.length)} delta={first ? `since ${first.slice(0, 10)}` : ""} />
-          <Tile label="Graded so far" value={fmt.n(graded.length)} delta="matches played since logging" />
-          <Tile label="Average RPS, graded" value={avg != null ? avg.toFixed(4) : "–"} delta={graded.length < 200 ? "too few to judge yet" : ""} />
-        </div>
-      </div>
-      <div className="c12">
-        <Card title="An append-only public ledger" sub="Every day, before kickoff, the forecast for each upcoming fixture is appended to a ledger that is never edited. Each match is graded on the last forecast made before it kicked off: no backfilling, no quiet revisions.">
-          {recent.length ? (
-            <DataTable rows={recent} maxHeight={420} cols={[
-              { key: "kickoff_utc", label: "Kickoff", fmt: (v) => String(v).slice(0, 10) },
-              { key: "home_name", label: "Home", fmt: (v, r) => <ClubLink id={r.home_club} name={v} /> },
-              { key: "home_goals", label: "Score", center: true, fmt: (v, r) => `${v}–${r.away_goals}` },
-              { key: "away_name", label: "Away", fmt: (v, r) => <ClubLink id={r.away_club} name={v} /> },
-              { key: "p_home", label: "Forecast H / D / A", num: true, fmt: (v, r) => `${fmt.pct(Number(v))} / ${fmt.pct(Number(r.p_draw))} / ${fmt.pct(Number(r.p_away))}` },
-              { key: "outcome", label: "RPS", num: true, fmt: (v, r) => rpsOf([Number(r.p_home), Number(r.p_draw), Number(r.p_away)], Number(v)).toFixed(3) },
-            ]} />
-          ) : <p className="small muted">No logged fixture has been played yet: the first forecasts were logged {first ? first.slice(0, 10) : "today"}, and grading starts with the next round of matches.</p>}
-        </Card>
-      </div>
-    </div>
-  );
-}

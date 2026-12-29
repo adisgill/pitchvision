@@ -1729,3 +1729,23 @@ bus' ... prove with stats ... how players perform in it + how managers play it")
     - Barcelona, PSG, Tottenham and City are "the opposite".
     - Arsenal lean that way (2.1 points of possession below the match-up, 95%: 0.3 to 3.9;
       5 deep-block matches in 86). They are clearly true for "lives off set pieces".
+
+### 12.10 Ledger outages and the walk-forward replay
+
+*Change, Dec 28:*
+
+- **Outages.** The daily job logged nothing on Nov 17-21 (the script stopped at the build
+  step) and from Nov 24 to Dec 28 (FotMob added an attribute to its data tag, so the
+  fixture list parsed as empty and the job logged zero forecasts without an error). The
+  site wasn't published between Nov 16 and Dec 28. The Accuracy page lists both gaps.
+- **Nothing was backfilled.** Section 7.4 stands: rows are never added after kickoff or
+  rewritten. Each day's log covers every remaining fixture, so 451 of the 461 matches
+  finished from Nov 20 to Dec 27 were graded on a forecast logged before kickoff, a median
+  of 12 days ahead. The other 10 are MLS matches with no logged forecast.
+- **Replay.** Beside each logged forecast the site shows the walk-forward base model (7.1):
+  refitted week by week on earlier results only. It is a reconstruction, labelled as one,
+  and never graded as a logged forecast.
+- **Result** on the 424 of those matches with closing odds, RPS: logged 0.2092, replay
+  0.2086, closing line 0.2057. Neither gap to the closing line is distinguishable from zero
+  on this sample (+0.0035 ± 0.0054 and +0.0029 ± 0.0058).
+- **Guard:** the FotMob fetch now raises an error if no current league page can be read.

@@ -20,6 +20,8 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pandas as pd
+
 from pitchvision.config import LEDGER, REPO_ROOT, get_paths
 from pitchvision.db import connect, has_table
 
@@ -447,18 +449,39 @@ def build(publish_dir: Path = OUT) -> dict:
         led = LEDGER
         if led.exists() and has_table(con, "stg", "fm_fixtures"):
             tmp = publish_dir / "ledger.parquet"
+            # read with pandas: the file mixes LF rows (the first day) with CRLF rows, which
+            # DuckDB's CSV sniffer rejects, and the rows themselves must never be rewritten
+            con.register("ledger_raw", pd.read_csv(led, dtype=str, keep_default_na=False))
+            # beside each logged forecast: the closing line, and the walk-forward replay (the
+            # base model refitted week by week on earlier results only). The replay is a
+            # reconstruction, shown as such; the logged forecast is the one graded.
+            wf = con.execute("""
+                select x.fm_match_id::varchar fm_match_id, p.*
+                from forecast.wf_predictions p join core.fm_matches_xw x using (match_id)
+                where x.fm_match_id is not null""").df()
+            from pitchvision.forecast.walkforward import blend_probs
+
+            rp = pd.DataFrame(columns=["fm_match_id", "replay_h", "replay_d", "replay_a",
+                                       "mkt_h", "mkt_d", "mkt_a"])  # fmt: skip
+            if len(wf):
+                p = blend_probs(wf, int(hl), float(w))
+                rp = pd.DataFrame({"fm_match_id": wf.fm_match_id, "replay_h": p[:, 0],
+                                   "replay_d": p[:, 1], "replay_a": p[:, 2], "mkt_h": wf.mkt_h,
+                                   "mkt_d": wf.mkt_d, "mkt_a": wf.mkt_a})  # fmt: skip
+            con.register("ledger_replay", rp.drop_duplicates("fm_match_id"))
             con.execute(f"""copy (
-                with l as (select * from read_csv('{led.as_posix()}', header = true,
-                                                  all_varchar = true)),
+                with l as (select * from ledger_raw),
                 last as (select * from l where logged_at::timestamp < kickoff_utc::timestamp
                          qualify row_number() over (partition by fm_match_id
                                                     order by logged_at desc) = 1)
                 select last.*, f.finished, f.home_goals, f.away_goals,
                        case when f.home_goals > f.away_goals then 0
                             when f.home_goals = f.away_goals then 1 else 2 end outcome,
-                       (select count(*) from l l2 where l2.fm_match_id = last.fm_match_id) logs
+                       (select count(*) from l l2 where l2.fm_match_id = last.fm_match_id) logs,
+                       r.replay_h, r.replay_d, r.replay_a, r.mkt_h, r.mkt_d, r.mkt_a
                 from last left join stg.fm_fixtures f
                   on f.fm_match_id = last.fm_match_id::bigint
+                left join ledger_replay r on r.fm_match_id = last.fm_match_id
                 order by all) to '{tmp.as_posix()}' (format parquet, compression zstd)""")
             h = hashlib.sha256(tmp.read_bytes()).hexdigest()[:8]
             final = publish_dir / f"ledger.{h}.parquet"
