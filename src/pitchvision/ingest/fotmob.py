@@ -27,7 +27,8 @@ CALENDAR_YEAR = {"MLS1"}
 FIRST_SEASON = 2024  # 2024-25: the seasons the frozen Transfermarkt mirror and the free
 # event data don't cover well enough for current analysis
 
-NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', re.S)
+# attributes beyond the id vary (FotMob added crossorigin="anonymous" in Nov 2026)
+NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 
 
 def page_props(path: Path) -> dict:
@@ -54,6 +55,7 @@ def fotmob(root: Path, sample: bool = True, current: int | None = None,
     cur = current or current_season()
     comps = leagues or (["GB1"] if sample else list(LEAGUES))
     got: list[Path] = []
+    broken: list[str] = []  # current-season pages that no longer parse
     with Fetcher("fotmob", root, min_interval=MIN_INTERVAL) as f:
         # season-major: every league's current season first (recency matters most)
         for start in range(cur, FIRST_SEASON - 1, -1):
@@ -67,10 +69,19 @@ def fotmob(root: Path, sample: bool = True, current: int | None = None,
                 try:
                     matches = page_props(p)["fixtures"]["allMatches"]
                 except (KeyError, ValueError):
+                    if start == cur:
+                        broken.append(comp)
                     continue
                 for m in matches:
                     st = m.get("status", {})
                     if st.get("finished") and not st.get("cancelled"):
                         got.append(f.get(f"{BASE}/match/{m['id']}",
                                          f"matches/{comp}/{start}/{m['id']}.html.gz"))  # fmt: skip
+    if broken and len(broken) == len(comps):
+        # every current league page failing means FotMob changed its page: stop loudly rather
+        # than carry on with no fixtures (which silently stopped the ledger in Nov 2026)
+        raise RuntimeError(
+            f"FotMob league pages no longer parse ({', '.join(broken)}): "
+            "check page_props() against the live page"
+        )
     return got
